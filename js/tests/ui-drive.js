@@ -1,5 +1,5 @@
 (function(){
-const log=(...a)=>console.log('[UI] '+a.join(' '));
+const log=(...a)=>{if(!String(a[0]).startsWith('PASS ')||location.hash.includes('verbose'))console.log('[UI] '+a.join(' '))};
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,ms){const t=Date.now();while(Date.now()-t<(ms||8000)){try{if(fn())return true}catch(e){}await wait(50)}return false}
 const mode=(location.hash.match(/t=(\w+)/)||[])[1]||window.UI_MODE||'full';
@@ -485,7 +485,7 @@ async function run(){
     let blocked=false;try{await fetch('data:,x')}catch(e){blocked=true}ok('csp blocks fetch',blocked);
   }catch(e){log('ERROR '+e.message+' '+e.stack)}
   const f=results.filter(r=>!r[1]);log('DONE '+(results.length-f.length)+'/'+results.length);
-  if(mode==='shot'){}
+  document.body.dataset.finished='yes'
 }
 const PROF={};
 function wrap(obj,name,label){const f=obj[name];if(typeof f!=='function')return;obj[name]=function(){const t=performance.now();const r=f.apply(this,arguments);const done=()=>{const d=performance.now()-t;const p=PROF[label]||(PROF[label]={n:0,max:0,sum:0});p.n++;p.sum+=d;if(d>p.max)p.max=d};if(r&&typeof r.then==='function'){const t2=performance.now()-t;const p=PROF[label+' (sync part)']||(PROF[label+' (sync part)']={n:0,max:0,sum:0});p.n++;p.sum+=t2;if(t2>p.max)p.max=t2}else done();return r}}

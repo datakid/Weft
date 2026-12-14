@@ -2,6 +2,15 @@
 
 Newest first. Moved out of the README.
 
+## 3.1.0 — 2026-12-14
+
+- Open multiple workbook sheets as independent tabs and read BOM-marked UTF-16 files.
+- Preview export output on demand. Added semicolon CSV, JSON row arrays and HTML tables. Reuse the field encoder and row buffer across delimited exports.
+- Offer Current view when the only active filter is a column filter. Clarify whole-workbook output. Preserve `__proto__` headers in JSON formats.
+- Correct January and February 1900 Excel date serials, preserve earlier dates as text and avoid splitting surrogate pairs when shortening worksheet names.
+- Remove the landing page grid and decorative gradients, balance text and show the read shortcut while typing.
+- Retained all 1,137 engine and 354 UI checks. Added 16 import/export checks in `js/tests/ui-31.js`. All passed, as did the 16 worker performance budgets on 200,000 rows in a preview run.
+
 ## Fixes after 3.0
 A quality pass over export, Excel files, step forms and the grid. Every fix has a test that failed before it.
 

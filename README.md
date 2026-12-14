@@ -4,7 +4,17 @@ Turn any pasted text into a clean table you can fix row by row and column by col
 
 ![Weft listing suggested fixes for a pasted table](docs/screenshot.png)
 
-**Try it:** https://data-cleaner-coral.vercel.app
+**Upstream site:** https://data-cleaner-coral.vercel.app (not updated by this copy).
+
+## 3.1.0 · Import and export
+
+Copied from [datakid/Weft](https://github.com/datakid/Weft/tree/8fba92320d240c116b7acc7b8f0cdc4feb9a4153). Open `index.html` to use this version. No build, schema change or data migration is needed. Browser storage stays with the original site and browser profile.
+
+- Select multiple Excel sheets to open them in separate tabs. The first follows the chosen open/replace action; subsequent sheets get new tabs. Only visible sheets are selected by the bulk control. Reference imports still choose one sheet.
+- UTF-16 LE and BE text files with a byte-order mark work as inputs and references.
+- Preview up to five rows (4,096 characters) in Export. Excel previews use tab-separated text. Whole-workbook output uses every table’s final rows and columns instead of the current selection.
+- New formats: semicolon CSV, JSON row arrays and standalone HTML tables. Copy for CSV still produces spreadsheet-ready TSV.
+- Next checks before distribution: real-world large multi-sheet files, high contrast, and Safari/Firefox interoperability. Run the test pages only in an isolated browser profile because UI tests exercise browser storage.
 
 Weft is a rebuild of *Sift*. It runs entirely in the browser: no accounts, no uploads, and network access is blocked by a Content Security Policy.
 
@@ -47,7 +57,7 @@ Weft is a rebuild of *Sift*. It runs entirely in the browser: no accounts, no up
 
 ### Excel
 - Opens .xlsx, .xlsm, .xlsb, .xls and .ods files using SheetJS 0.20.3 (`vendor/xlsx.full.min.js`). The library loads only when an Excel file is opened or exported, so startup is unaffected.
-- Multi-sheet workbooks ask which sheet to clean. Merged cells are reported.
+- Multi-sheet workbooks ask which sheets to clean. Merged cells are reported.
 - "Download as Excel workbook" (and the Excel option in Export) writes numbers and ISO dates as real Excel values, turns on filters and sizes the columns. Text that starts with = + - @ is stored as text, so no formulas are ever created.
 - Reference files for join and compare can also be Excel files.
 
@@ -97,7 +107,7 @@ Your text and files stay in the tab. The page cannot make network requests, and 
 | `index.html?theme=dark` / `?theme=light` / `?theme=system` | Forces a theme for this visit (doesn't change the saved choice) |
 | `index.html?contrast=high` / `?contrast=normal` | Forces a contrast level for this visit |
 | `tests.html` | Engine tests: 1,137 checks (the 321 from 2.6.2, the 174 golden v2 recipe checks, and the new bug, query, condition-tree, column-filter, cache, formula and polish checks, including a 500-iteration query parity fuzz on three seeds) |
-| `ui-test.html` | Runs the full UI end to end (354 checks, including theme, contrast, fill-bar filtering, tabs, joins between tabs, restore, the query bar, column filters, Find and Replace, formulas, pinned columns, the histogram and the what's new card) and logs results to the console |
+| `ui-test.html` | Runs the full UI end to end (370 checks; append `#verbose` for individual passes. Coverage includes theme, contrast, fill-bar filtering, tabs, joins between tabs, restore, the query bar, column filters, Find and Replace, formulas, pinned columns, the histogram and the what's new card) and logs results to the console |
 | `perf-test.html` | Runs the 200,000-row performance test automatically (now including queries, distinct values, find next and formulas) and logs the timings |
 | `tools/bench.html` | Times each engine stage on its own (parsing, steps, view, issues, export), with no UI |
 

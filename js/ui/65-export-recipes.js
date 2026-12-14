@@ -1,13 +1,13 @@
 'use strict';
 const ExportDialog={
   async open(){
-    const viewDiffers=S.search||S.sort.length||S.vfilter||!atEnd();
+    const viewDiffers=S.search||S.sort.length||S.vfilter||ColFilter.active()||!atEnd();
     const rowSel=Sel.kind==='rows'&&Sel.rowCount()>0;const colSel=Sel.kind==='cols'&&Sel.cols.size>0;
     let finalCols=null;
     if(colSel&&!atEnd()){try{finalCols=(await Engine.call('schema',{stateIdx:S.states.length-1})).cols.map(c=>c.name)}catch(e){finalCols=null}}
     const st={format:'csv',scope:rowSel?'selected':'final',cols:colSel?'selected':'all',header:true,guard:true,excel:false,name:''};
     const base=(S.file||'').replace(/\.[^.]+$/,'')||'weft-export';
-    const EXT={xlsx:'xlsx',csv:'csv',tsv:'tsv',json:'json',jsoncols:'json',ndjson:'ndjson',md:'md',lines:'txt'};
+    const EXT={semicolon:'csv',arrays:'json',html:'html',xlsx:'xlsx',csv:'csv',tsv:'tsv',json:'json',jsoncols:'json',ndjson:'ndjson',md:'md',lines:'txt'};
     const fname=h('input',{class:'input',style:{width:'100%'}});
     const setName=()=>{if(!st.nameTouched)fname.value=(S.file?base+'-clean':'weft-export')+'.'+EXT[st.format]};
     fname.addEventListener('input',()=>{st.nameTouched=true});
@@ -28,29 +28,54 @@ const ExportDialog={
       clear(scopeBox);
       const fin=finalN();
       scopeBox.append(radio('scope','final','Final result ('+plural(fin,'row')+')',null,st.scope==='final',v=>st.scope=v));
-      if(viewDiffers){const bits=[];if(!atEnd())bits.push(S.viewIdx===0?'original data':'at step '+S.viewIdx);if(S.search)bits.push('filtered by search');if(S.vfilter)bits.push('showing '+S.vfilter.label);if(S.sort.length)bits.push('sorted by '+S.sort[0].col);scopeBox.append(radio('scope','view','Current view ('+plural(S.view.n,'row')+')',bits.join(', '),st.scope==='view',v=>st.scope=v))}
+      if(viewDiffers){const bits=[];if(!atEnd())bits.push(S.viewIdx===0?'original data':'at step '+S.viewIdx);if(S.search)bits.push('filtered by search');if(ColFilter.active())bits.push('column filters applied');if(S.vfilter)bits.push('showing '+S.vfilter.label);if(S.sort.length)bits.push('sorted by '+S.sort[0].col);scopeBox.append(radio('scope','view','Current view ('+plural(S.view.n,'row')+')',bits.join(', '),st.scope==='view',v=>st.scope=v))}
       if(rowSel)scopeBox.append(radio('scope','selected','Selected rows ('+fmtInt(Sel.rowCount())+')',null,st.scope==='selected',v=>st.scope=v));
-      guardBox.classList.toggle('hidden',!(st.format==='csv'||st.format==='tsv'));
-      xlNote.classList.toggle('hidden',st.format!=='xlsx');allBox.classList.toggle('hidden',!(st.format==='xlsx'&&Tabs.list.length>1));excelBox.classList.toggle('hidden',!(st.format==='csv'||st.format==='tsv'));
+      guardBox.classList.toggle('hidden',!(st.format==='csv'||st.format==='semicolon'||st.format==='tsv'));
+      xlNote.classList.toggle('hidden',st.format!=='xlsx');allBox.classList.toggle('hidden',!(st.format==='xlsx'&&Tabs.list.length>1));excelBox.classList.toggle('hidden',!(st.format==='csv'||st.format==='semicolon'||st.format==='tsv'));
       setName();syncHeader();
+      hdrBox.classList.toggle('hidden',['json','jsoncols','ndjson'].includes(st.format));
+      const book=st.format==='xlsx'&&st.allTabs&&Tabs.list.length>1;
+      scopeBox.parentElement.classList.toggle('hidden',!!book);
+      const colChoice=body.querySelector('[name="cols"]');
+      if(colChoice)colChoice.closest('.field').classList.toggle('hidden',!!book);
+      preview.classList.toggle('hidden',!!book);
+      preview.firstElementChild.textContent=st.format==='xlsx'?'Preview first 5 rows as text':'Preview first 5 rows';
+      copy.disabled=!!book;
+      updatePreview();
+      if(book){summary.textContent=plural(Tabs.list.length,'sheet')+' · all final rows and columns';return}
       const n=st.scope==='final'?finalN():st.scope==='view'?S.view.n:Sel.rowCount();
       summary.textContent=plural(n,'row')+' × '+plural(st.cols==='selected'?(st.scope==='final'&&finalCols?Sel.selectedCols().filter(c=>finalCols.indexOf(c)!==-1).length:Sel.cols.size):(st.scope==='final'?(S.states[S.states.length-1]||{cols:0}).cols:curCols().length),'column')
     };
-    const fmtSel=h('select',{class:'select',onchange:e=>{st.format=e.target.value;if(st.nameTouched)fname.value=fname.value.replace(/\.(xlsx|csv|tsv|json|ndjson|md|txt)$/i,'.'+EXT[st.format]);refresh()}},[['xlsx','Excel workbook (.xlsx)'],['csv','CSV (comma-separated)'],['tsv','TSV (tab-separated)'],['json','JSON records'],['jsoncols','JSON columns'],['ndjson','NDJSON (one record per line)'],['md','Markdown table'],['lines','Plain lines']].map(o=>h('option',{value:o[0],selected:o[0]===st.format},o[1])));
+    const fmtSel=h('select',{class:'select',onchange:e=>{st.format=e.target.value;if(st.nameTouched)fname.value=fname.value.replace(/\.(xlsx|csv|tsv|json|ndjson|md|txt|html)$/i,'.'+EXT[st.format]);refresh()}},[['xlsx','Excel workbook (.xlsx)'],['csv','CSV (comma-separated)'],['tsv','TSV (tab-separated)'],['json','JSON records'],['jsoncols','JSON columns'],['ndjson','NDJSON (one record per line)'],['md','Markdown table'],['lines','Plain lines'],['semicolon','CSV (semicolon-separated)'],['arrays','JSON rows (arrays)'],['html','HTML table']].map(o=>h('option',{value:o[0],selected:o[0]===st.format},o[1])));
     const xlNote=h('p',{class:'hint hidden',style:{marginTop:'-6px'}},'Numbers and ISO dates are stored as real Excel values. Filters are turned on for the header row. Formulas are never created.');
-    const allBox=h('label',{class:'check hidden'},h('input',{type:'checkbox',onchange:e=>{st.allTabs=e.target.checked}}),'Include every open table (one sheet each)');
+    const allBox=h('label',{class:'check hidden'},h('input',{type:'checkbox',onchange:e=>{st.allTabs=e.target.checked;refresh()}}),'Include every open table (one sheet each)');
+    const sample=h('pre',{tabindex:'0','aria-label':'Output preview'});
+    const preview=h('details',{class:'export-preview'},h('summary',{},'Preview first 5 rows'),sample);
+    let ticket=0;
+    const updatePreview=async()=>{
+      const id=++ticket;
+      if(!preview.open||preview.classList.contains('hidden'))return;
+      sample.textContent='Preparing preview…';
+      try{
+        const r=await build(true);
+        if(id===ticket)sample.textContent=(r.text||'No rows')+(r.truncated?'…':'')
+      }catch(e){if(id===ticket)sample.textContent=e.message}
+    };
+    preview.addEventListener('toggle',updatePreview);
+    for(const box of [hdrBox,guardBox,excelBox])box.addEventListener('change',updatePreview);
     const body=h('div',{class:'dlg-body'},
       h('div',{class:'field'},h('label',{},'Format'),fmtSel,xlNote,allBox),
       h('div',{class:'field'},h('span',{class:'flabel'},'Rows'),scopeBox),
       colSel?h('div',{class:'field'},h('span',{class:'flabel'},'Columns'),radio('cols','all','All columns',null,st.cols==='all',v=>st.cols=v),radio('cols','selected','Selected columns ('+Sel.cols.size+')',Sel.selectedCols().join(', '),st.cols==='selected',v=>st.cols=v)):null,
       h('div',{class:'field'},h('span',{class:'flabel'},'Options'),hdrBox,guardBox,excelBox),
-      h('div',{class:'field'},h('label',{},'File name'),fname));
-    const build=()=>withFreshView(()=>Engine.call('export',{scope:st.scope,viewKey:S.view.key,selection:Sel.payload(),columns:st.cols==='selected'?Sel.selectedCols():null,format:st.format,options:{header:st.format==='md'||st.header,formulaGuard:st.guard,excel:st.excel}}));
+      h('div',{class:'field'},h('label',{},'File name'),fname),preview);
+    const build=(peek=false)=>withFreshView(()=>Engine.call('export',{preview:peek===true,scope:st.scope,viewKey:S.view.key,selection:Sel.payload(),columns:st.cols==='selected'?Sel.selectedCols():null,format:peek===true&&st.format==='xlsx'?'tsv':st.format,options:{header:st.format==='md'||st.header,formulaGuard:st.format!=='xlsx'&&st.guard,excel:['csv','semicolon','tsv'].includes(st.format)&&st.excel}}));
     const d=Dialog.open({title:'Export',body,foot:[summary,
-      h('button',{class:'btn btn-secondary',type:'button',onclick:async()=>{const r=await Busy.run('Preparing copy',()=>withFreshView(()=>Engine.call('export',{scope:st.scope,viewKey:S.view.key,selection:Sel.payload(),columns:st.cols==='selected'?Sel.selectedCols():null,format:(st.format==='csv'||st.format==='xlsx')?'tsv':st.format,options:{header:st.format==='md'||st.header,formulaGuard:st.guard}})));const sp=st.format==='csv'||st.format==='tsv'||st.format==='xlsx';const ok=await copyText(r.text,'Copied '+plural(r.rows,'row')+(sp?'. Paste into any spreadsheet.':'.'));if(ok)d.close(true)}},icon('copy',16),'Copy'),
+      h('button',{class:'btn btn-secondary',type:'button',onclick:async()=>{const r=await Busy.run('Preparing copy',()=>withFreshView(()=>Engine.call('export',{scope:st.scope,viewKey:S.view.key,selection:Sel.payload(),columns:st.cols==='selected'?Sel.selectedCols():null,format:(st.format==='csv'||st.format==='semicolon'||st.format==='xlsx')?'tsv':st.format,options:{header:st.format==='md'||st.header,formulaGuard:st.guard}})));const sp=st.format==='csv'||st.format==='semicolon'||st.format==='tsv'||st.format==='xlsx';const ok=await copyText(r.text,'Copied '+plural(r.rows,'row')+(sp?'. Paste into any spreadsheet.':'.'));if(ok)d.close(true)}},icon('copy',16),'Copy'),
       h('button',{class:'btn btn-primary',type:'button',onclick:async()=>{
         if(st.format==='xlsx'){if(st.allTabs&&Tabs.list.length>1){d.close(true);try{await Tabs.exportWorkbook(fname.value,st.header)}catch(e){if(!isQuiet(e))Toast.err('Could not build the workbook: '+e.message)}return}try{const r=await Busy.run('Building workbook',build);const xn=fname.value.trim()||'weft-export.xlsx';await Xlsx.write(r,/\.xlsx$/i.test(xn)?xn:xn+'.xlsx',(S.file||'Weft').replace(/\.[^.]+$/,''));Toast.show('Downloaded '+plural(r.rows,'row')+' as an Excel workbook');d.close(true)}catch(e){if(!isQuiet(e))Toast.err('Could not build the workbook: '+e.message)}return}
-        const r=await Busy.run('Building file',build);const mime={csv:'text/csv',tsv:'text/tab-separated-values',json:'application/json',jsoncols:'application/json',ndjson:'application/x-ndjson',md:'text/markdown',lines:'text/plain'}[st.format];downloadText(fname.value.trim()||'weft-export.'+EXT[st.format],r.text,mime);Toast.show('Downloaded '+plural(r.rows,'row')+' ('+fmtBytes(r.bytes)+')');d.close(true)}},icon('download',16),'Download')]});
+        const r=await Busy.run('Building file',build);const mime={semicolon:'text/csv',arrays:'application/json',html:'text/html',csv:'text/csv',tsv:'text/tab-separated-values',json:'application/json',jsoncols:'application/json',ndjson:'application/x-ndjson',md:'text/markdown',lines:'text/plain'}[st.format];downloadText(fname.value.trim()||'weft-export.'+EXT[st.format],r.text,mime);Toast.show('Downloaded '+plural(r.rows,'row')+' ('+fmtBytes(r.bytes)+')');d.close(true)}},icon('download',16),'Download')]});
+    const copy=d.el.querySelector('.dlg-foot .btn-secondary');
     refresh()
   }
 };
@@ -233,7 +258,7 @@ async function loadReferenceFile(after){
     if(f.size>300e6){Toast.err('That file is larger than 300 MB. Weft cannot open files that big in a browser tab.');return}
     let text,hint;
     if(Xlsx.isExcel(f.name)){try{const x=await Xlsx.readFile(f);if(!x)return;text=x.text;hint={kind:'delimited',params:{delimiter:'\t',quote:'"',header:true},force:true}}catch(e){Toast.err(e.message);return}}
-    else text=await f.text();
+    else try{text=await Input.readText(f)}catch(e){Toast.err('Could not read the reference file: '+e.message);return}
     try{const r=await Busy.run('Reading reference file',()=>Engine.call('refLoad',{text,name:f.name,hint}));S.refs=(await Engine.call('refList',{})).refs;Toast.show('Loaded reference "'+r.name+'" · '+plural(r.n,'row')+' × '+plural(r.cols.length,'column'));if(after)after(r.name)}
     catch(e){if(!isQuiet(e))Toast.err('Could not read the reference file: '+e.message)}
   };

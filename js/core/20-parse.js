@@ -54,15 +54,17 @@ W.parseDelimited=function(text,delim,quote,limitRows){
   if(f!==''||row.length){row.push(f);rows.push(row)}
   return rows
 };
-W.toDelimited=function(cols,rows,delim,opts){
-  opts=opts||{};
-  const eol=opts.eol||'\n';
-  const guard=opts.formulaGuard;
-  const q=v=>{
+W.delimitedEncoder=function(delim,guard){
+  return v=>{
     let s=String(v==null?'':v);
     if(guard&&/^[=+\-@\t\r]/.test(s)&&W.parseNumber(s)===null&&W.parseNumber(s,{locale:'eu'})===null)s="'"+s;
     return(s.indexOf(delim)!==-1||s.indexOf('"')!==-1||s.indexOf('\n')!==-1||s.indexOf('\r')!==-1)?'"'+s.replace(/"/g,'""')+'"':s
   };
+};
+W.toDelimited=function(cols,rows,delim,opts){
+  opts=opts||{};
+  const eol=opts.eol||'\n';
+  const q=W.delimitedEncoder(delim,opts.formulaGuard);
   const out=[];
   if(cols)out.push(cols.map(q).join(delim));
   for(const r of rows)out.push(r.map(q).join(delim));

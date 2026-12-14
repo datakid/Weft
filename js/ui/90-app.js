@@ -15,7 +15,7 @@ const App={
     Sel.clear(true);Grid.pool.forEach(r=>r.el.remove());Grid.pool=[];
     Grid.pages.clear();Grid.lru=[];Grid.inflight.clear();
     ['#workspace','#fileMeta','#searchBox','#btnExport','#btnRecipe','#btnNew','#tableTabs','#readingBar','#toolbar','#scrub','#statusBar','#coach'].forEach(s=>$(s).classList.add('hidden'));
-    $('#emptyView').classList.remove('hidden');$('#pasteArea').value='';$('#searchInput').value='';
+    $('#emptyView').classList.remove('hidden');$('#pasteArea').value='';$('#pasteHint').textContent='or press '+MOD+'V anywhere';$('#searchInput').value='';
     App.renderSession();
     try{await gone}catch(e){}
   },

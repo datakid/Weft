@@ -254,7 +254,8 @@ function selectedPositions(v,sel){
 function exportRows(p){
   let t,pos;
   if(p.scope==='view'||p.scope==='selected'){const v=getView(p.viewKey);t=v.t;pos=p.scope==='selected'?selectedPositions(v,p.selection):v.pos}
-  else{t=E.states[E.states.length-1];pos=W.identity(t.n)}
+  else{t=E.states[E.states.length-1];pos=W.identity(p.preview?Math.min(5,t.n):t.n)}
+  if(p.preview&&pos.length>5)pos=pos.slice(0,5);
   let ci=t.cols.map((_,i)=>i);
   if(p.columns&&p.columns.length)ci=p.columns.map(c=>t.cols.indexOf(c)).filter(i=>i!==-1);
   return{t,pos,ci}
@@ -279,17 +280,34 @@ function buildExport(p){
   const chunks=[];let buf='';
   const push=x=>{buf+=x;if(buf.length>1000000){chunks.push(buf);buf=''}};
   const row=r=>ci.map(c=>s(t.data[c][r]));
-  if(fmt==='csv'||fmt==='tsv'){
-    const d=fmt==='csv'?',':'\t';
+  if(fmt==='csv'||fmt==='tsv'||fmt==='semicolon'){
+    const d=fmt==='csv'?',':fmt==='semicolon'?';':'\t';
+    const encode=W.delimitedEncoder(d,o.formulaGuard);
+    const fields=new Array(ci.length);
     if(o.excel)push('\uFEFF');
-    if(header)push(W.toDelimited(cols,[],d,{formulaGuard:o.formulaGuard})+eol);
-    for(let i=0;i<pos.length;i++)push(W.toDelimited(null,[row(pos[i])],d,{formulaGuard:o.formulaGuard})+eol)
+    if(header)push(cols.map(encode).join(d)+eol);
+    for(const r of pos){
+      for(let j=0;j<ci.length;j++)fields[j]=encode(t.data[ci[j]][r]);
+      push(fields.join(d)+eol)
+    }
+  }else if(fmt==='arrays'){
+    push('[');
+    if(header)push(JSON.stringify(cols));
+    for(let i=0;i<pos.length;i++)push((header||i?',\n':'')+JSON.stringify(row(pos[i])));
+    push(']\n')
+  }else if(fmt==='html'){
+    const escape=v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    push('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Weft table</title><style>table{border-collapse:collapse;font:14px/1.5 system-ui}td,th{padding:.4em .8em;border:1px solid #aaa;text-align:left;white-space:pre-wrap}</style></head><body><table>\n');
+    if(header)push('<thead><tr><th scope="col">'+cols.map(escape).join('</th><th scope="col">')+'</th></tr></thead>\n');
+    push('<tbody>\n');
+    for(const r of pos)push('<tr><td>'+row(r).map(escape).join('</td><td>')+'</td></tr>\n');
+    push('</tbody></table></body></html>\n')
   }else if(fmt==='json'){
-    push('[');for(let i=0;i<pos.length;i++){const r=row(pos[i]);const obj={};cols.forEach((c,k)=>{obj[c]=r[k]});push((i?',\n':'\n')+'  '+JSON.stringify(obj))}push('\n]\n')
+    push('[');for(let i=0;i<pos.length;i++){const r=row(pos[i]);const obj=Object.create(null);cols.forEach((c,k)=>{obj[c]=r[k]});push((i?',\n':'\n')+'  '+JSON.stringify(obj))}push('\n]\n')
   }else if(fmt==='jsoncols'){
-    const obj={};cols.forEach((c,k)=>{obj[c]=pos.map(r=>s(t.data[ci[k]][r]))});push(JSON.stringify(obj,null,1))
+    const obj=Object.create(null);cols.forEach((c,k)=>{obj[c]=pos.map(r=>s(t.data[ci[k]][r]))});push(JSON.stringify(obj,null,1))
   }else if(fmt==='ndjson'){
-    for(let i=0;i<pos.length;i++){const r=row(pos[i]);const obj={};cols.forEach((c,k)=>{obj[c]=r[k]});push(JSON.stringify(obj)+'\n')}
+    for(let i=0;i<pos.length;i++){const r=row(pos[i]);const obj=Object.create(null);cols.forEach((c,k)=>{obj[c]=r[k]});push(JSON.stringify(obj)+'\n')}
   }else if(fmt==='md'){
     const e=v=>s(v).replace(/\|/g,'\\|').replace(/\n/g,' ');
     push('| '+cols.map(e).join(' | ')+' |\n|'+cols.map(()=>' --- ').join('|')+'|\n');
@@ -305,7 +323,7 @@ function buildExport(p){
   }else throw new Error('Unknown format "'+fmt+'".');
   chunks.push(buf);
   const text=chunks.join('');
-  return{text,rows:pos.length,cols:cols.length,bytes:utf8Length(text)}
+  return{text:p.preview?text.slice(0,4096):text,truncated:!!p.preview&&text.length>4096,rows:pos.length,cols:cols.length,bytes:utf8Length(text)}
 }
 
 const H={

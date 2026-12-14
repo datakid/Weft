@@ -75,19 +75,45 @@ const Input={
     return true
   },
   showErr(msg){if(S.loaded)Toast.err(msg);else{const el=$('#parseErr');clear(el).append(icon('alert',14),h('span',{},msg))}},
+  async readText(f){
+    if(typeof f.slice==='function'){
+      const [a,b]=new Uint8Array(await f.slice(0,2).arrayBuffer());
+      if((a===255&&b===254)||(a===254&&b===255))return new TextDecoder(a===255?'utf-16le':'utf-16be').decode(await f.arrayBuffer())
+    }
+    return f.text()
+  },
   async loadFile(f,opts){
     if(!f)return;
     if(f.size>300e6){this.showErr('That file is '+fmtBytes(f.size)+'. Weft cannot open files over 300 MB in a browser tab.');return}
     if(f.size>50e6&&!(await Dialog.confirm('Open a large file?','"'+f.name+'" is '+fmtBytes(f.size)+'. Reading it may take a while and use a lot of memory.','Open it')))return;
     if(Xlsx.isExcel(f.name)){
-      let r;try{r=await Xlsx.readFile(f)}catch(e){this.showErr(e.message);return}
+      let r;try{r=await Xlsx.readFile(f,true)}catch(e){this.showErr(e.message);return}
       if(!r)return;
-      await this.loadText(r.text,f.name+(r.sheets>1?' ▸ '+r.sheet:''),null,Object.assign({},opts,{single:true,hint:{kind:'delimited',params:{delimiter:'\t',quote:'"',header:true},force:true}}));
-      if(r.merges)Toast.show('The sheet had '+plural(r.merges,'merged cell')+'. Only the top-left cell of each keeps its value; use Fill down to repeat it.');
+      const hint={kind:'delimited',params:{delimiter:'\t',quote:'"',header:true},force:true};
+      const ok=await this.loadText(r.text,f.name+(r.sheets>1?' ▸ '+r.sheet:''),null,Object.assign({},opts,{single:true,hint}));
+      if(!ok)return;
+      let merges=r.merges;
+      if(r.remaining){
+        const first=Tabs.current();
+        first.name=Tabs.uniqueName(r.sheet,first);
+        Tabs.render();Session.save();
+        let count=1;
+        try{
+          for(const convert of r.remaining){
+            if(Tabs.current()!==first)throw new Error('The active table changed.');
+            const part=convert();
+            const tab=await Tabs.create({name:part.sheet,origin:'file',payload:{text:part.text,fileName:f.name+' ▸ '+part.sheet,hint},activate:false,at:Tabs.list.indexOf(first)+count});
+            if(!tab)throw new Error('Could not open '+part.sheet+'.');
+            count++;merges+=part.merges
+          }
+          Toast.show('Opened '+plural(count,'sheet')+' in separate tabs.')
+        }catch(e){Toast.err('Stopped after '+plural(count,'sheet')+'. '+e.message)}
+      }
+      if(merges)Toast.show('Found '+plural(merges,'merged cell')+'. Only the top-left cell of each keeps its value; use Fill down to repeat it.');
       return
     }
     if(/\.(pdf|docx|zip|png|jpe?g|gif)$/i.test(f.name)){this.showErr('Weft reads spreadsheets and text files (Excel, CSV, TSV, JSON, logs, plain text). For '+f.name.split('.').pop().toUpperCase()+' files, copy the table and paste it here instead.');return}
-    let text;try{text=await f.text()}catch(e){this.showErr('Could not read the file: '+e.message);return}
+    let text;try{text=await this.readText(f)}catch(e){this.showErr('Could not read the file: '+e.message);return}
     if(/\.weft\.txt$/i.test(f.name)||/^#\s*(weft|sift) recipe v\d/i.test(text.slice(0,40))){const p=W.textToSteps(text);if(!p.steps.length){Toast.err('No steps found in "'+f.name+'".');return}reviewRecipe(text,p);return}
     if(/\.html?$/i.test(f.name))return this.loadText('',f.name,text,opts);
     await this.loadText(text,f.name,null,opts)
@@ -122,6 +148,10 @@ const Input={
     $('#recipeInput').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const t=await f.text();const p=W.textToSteps(t);if(!p.steps.length){Toast.err('No steps found in "'+f.name+'".');return}reviewRecipe(t,p)});
     $('#btnRead').addEventListener('click',()=>{const t=$('#pasteArea').value;this.loadText(t,'')});
     $('#btnOpen').addEventListener('click',()=>$('#fileInput').click());
+    $('#pasteArea').addEventListener('input',e=>{
+      $('#parseErr').textContent='';
+      $('#pasteHint').textContent=e.target.value.length?MOD+'Enter to read':'or press '+MOD+'V anywhere'
+    });
     $('#pasteArea').addEventListener('keydown',e=>{if(e.key==='Enter'&&(isMac?e.metaKey:e.ctrlKey)){e.preventDefault();$('#btnRead').click()}});
     document.addEventListener('paste',e=>{
       if(Layers.stack.some(l=>/^dlg\d+$/.test(l.id)))return;

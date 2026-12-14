@@ -13,7 +13,7 @@ const Xlsx={
     return this.loading
   },
   isExcel(name){return/\.(xlsx|xlsm|xlsb|xls|ods|numbers)$/i.test(name||'')},
-  async readFile(f){
+  async readFile(f,multiple=false){
     const X=await Busy.run('Loading the Excel reader',()=>this.load());
     const buf=await f.arrayBuffer();
     let wb;
@@ -22,11 +22,40 @@ const Xlsx={
     const sheets=wb.SheetNames.map(n=>{const ws=wb.Sheets[n];const ref=ws['!ref'];let rows=0,cols=0;if(ref){const r=X.utils.decode_range(ref);rows=r.e.r-r.s.r+1;cols=r.e.c-r.s.c+1}return{name:n,rows,cols,hidden:!!(wb.Workbook&&wb.Workbook.Sheets&&(wb.Workbook.Sheets.find(s=>s.name===n)||{}).Hidden)}}).filter(s=>s.rows>0);
     if(!sheets.length)throw new Error('This workbook has no sheets with data.');
     let pick=sheets.find(s=>!s.hidden)||sheets[0];
-    if(sheets.length>1){pick=await this.pickSheet(sheets,pick);if(!pick)return null}
+    if(sheets.length>1){
+      pick=multiple?await this.pickSheets(sheets,pick):await this.pickSheet(sheets,pick);
+      if(!pick)return null
+    }
+    const convert=pick=>{
     const ws=wb.Sheets[pick.name];
     const merges=(ws['!merges']||[]).length;
     const csv=X.utils.sheet_to_csv(ws,{FS:'\t',RS:'\n',blankrows:false,rawNumbers:false,strip:false,forceQuotes:false});
     return{text:csv,sheet:pick.name,sheets:sheets.length,merges}
+    };
+    if(!Array.isArray(pick))return convert(pick);
+    const first=convert(pick[0]);
+    if(pick.length>1)first.remaining=pick.slice(1).map(item=>()=>convert(item));
+    return first
+  },
+  pickSheets(sheets,def){
+    return new Promise(resolve=>{
+      const selected=()=>sheets.filter((s,i)=>inputs[i].checked);
+      const sync=()=>{
+        const n=selected().length;
+        open.disabled=!n;
+        open.textContent=n>1?'Open '+n+' sheets':'Open sheet';
+        note.textContent=n>1?'Each sheet opens in a separate tab. The first selected sheet opens here.':'Choose one or more sheets to clean.'
+      };
+      const inputs=sheets.map(s=>h('input',{type:'checkbox',checked:s===def,onchange:sync}));
+      const note=h('p',{class:'dlg-note','aria-live':'polite'});
+      const bulk=(label,choose)=>h('button',{type:'button',class:'link-btn',onclick:()=>{inputs.forEach((el,i)=>el.checked=choose(sheets[i]));sync()}},label);
+      const body=h('div',{class:'dlg-body'},note,
+        h('div',{class:'sheet-picker'},bulk('Select all visible',s=>!s.hidden),bulk('Clear selection',()=>false)),
+        sheets.map((s,i)=>h('label',{class:'radio'},inputs[i],h('span',{},s.name,h('small',{},plural(s.rows,'row')+' × '+plural(s.cols,'column')+(s.hidden?' · hidden sheet':''))))));
+      const open=h('button',{type:'button',class:'btn btn-primary',onclick:()=>{d.close(true);resolve(selected())}});
+      const d=Dialog.open({title:'Choose sheets',body,foot:[h('span',{class:'grow-1'}),h('button',{type:'button',class:'btn btn-secondary',onclick:()=>d.close()},'Cancel'),open],onClose:()=>resolve(null)});
+      sync()
+    })
   },
   pickSheet(sheets,def){
     return new Promise(res=>{
@@ -37,10 +66,10 @@ const Xlsx={
     })
   },
   sheetName(n,used){
-    let base=String(n||'').replace(/[\\\/?*\[\]:]/g,' ').replace(/^'+|'+$/g,'').trim().slice(0,31).trim()||'Sheet';
+    let base=String(n||'').replace(/[\\\/?*\[\]:]/g,' ').replace(/^'+|'+$/g,'').trim().slice(0,31).replace(/[\uD800-\uDBFF]$/,'').replace(/^[\s']+|[\s']+$/g,'')||'Sheet';
     if(base.toLowerCase()==='history')base='History (1)';
     let name=base,k=2;
-    while(used.has(name.toLowerCase())){const suf=' ('+k+')';name=base.slice(0,31-suf.length).trim()+suf;k++}
+    while(used.has(name.toLowerCase())){const suf=' ('+k+')';name=base.slice(0,31-suf.length).replace(/[\uD800-\uDBFF]$/,'').trim()+suf;k++}
     used.add(name.toLowerCase());
     return name
   },
@@ -56,7 +85,7 @@ const Xlsx={
         const a=X.utils.encode_cell({r:R,c:C});const cell=ws[a];if(!cell)continue;
         const v=String(cell.v);
         if(safeNum[C]){const p=W.parseNumber(v,{locale:data.locales[C]||'us'});if(p&&v.trim()!==''){cell.t='n';cell.v=p.value;if(p.isPercent)cell.z='0.00%'}}
-        else if(types[C]==='date'&&/^\d{4}-\d{2}-\d{2}$/.test(v.trim())){const[y,m,d]=v.trim().split('-').map(Number);const u=new Date(Date.UTC(y,m-1,d));if(u.getUTCFullYear()===y&&u.getUTCMonth()===m-1&&u.getUTCDate()===d){cell.t='n';cell.v=Date.UTC(y,m-1,d)/864e5+25569;cell.z='yyyy-mm-dd'}}
+        else if(types[C]==='date'&&/^\d{4}-\d{2}-\d{2}$/.test(v.trim())){const[y,m,d]=v.trim().split('-').map(Number);const u=new Date(Date.UTC(y,m-1,d));if(y>=1900&&u.getUTCFullYear()===y&&u.getUTCMonth()===m-1&&u.getUTCDate()===d){cell.t='n';cell.v=u.getTime()/864e5+(y===1900&&m<3?25568:25569);cell.z='yyyy-mm-dd'}}
         else if(/^[=+\-@]/.test(v)&&!/^-?\d/.test(v)){cell.t='s'}
       }
       ws['!cols']=data.cols.map((c,i)=>{let w=String(c).length;for(let k=0;k<Math.min(200,data.rows.length);k++){const l=String(data.rows[k][i]==null?'':data.rows[k][i]).length;if(l>w)w=l}return{wch:Math.min(60,Math.max(8,w+2))}});
